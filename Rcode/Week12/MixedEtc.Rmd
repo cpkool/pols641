@@ -1,0 +1,275 @@
+---
+title: "13 Mixed Methods and Factor Analysis"
+author: "Colin Kuehl | POLS 641  | Northern Illinois University"
+date: "`r format(Sys.time(), '%B %d, %Y')`"
+output:
+  ioslides_presentation: default
+  incremental: true
+  widescreen: true
+  smaller: true
+editor_options: 
+  chunk_output_type: console
+---
+
+## This is an Rmarkdown Beamer Presentation
+
+This is slide #1
+
+(Note: In some cases I haven't fully paid attention to slide formating)
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE)
+
+library(foreign)
+library(countrycode)
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(ggthemes)
+library(ggrepel)
+library(stargazer)
+library(pander)
+library(psych)
+library(nFactors)
+library(kableExtra)
+library(ggsci)
+
+
+load("wvs.Rdata") 
+```
+
+## Agenda
+
+-   Modeling Happiness
+-   Standardizing Variables
+    -   Coefplots(review)
+-   Mixed Methods and Case Selection
+-   Factor Analysis Example
+
+## Happiness
+
+These data come from the [World Values Survey](http://www.worldvaluessurvey.org/wvs.jsp).
+- We have a total sample size of `r length(wvs)` and `r length(unique(wvs$cow))`different countries
+
+```{r message=FALSE, warning=FALSE, echo=FALSE}
+
+ggplot(wvs, aes(x = income, y = happi, color=cow, alpha = .0001)) +
+  geom_jitter()+geom_smooth(method = "lm", fill = NA)+ scale_color_tron()+ theme_clean() +
+  theme(legend.position="none")
+
+# This is one ugly graph. What is going on? And how can we improve it?
+```
+
+##Happiness Improved
+```{r message=FALSE, warning=FALSE, echo=FALSE}
+wvsr <- wvs %>% sample_n(5000)
+ggplot(wvsr, aes(x = income, y = happi, color=cow, alpha = .0001)) +
+  geom_jitter()+geom_smooth(method = "lm", fill = NA)+ scale_color_tron()+ theme_clean() +
+  theme(legend.position="none")
+```
+
+## Does Money = Happiness? {.smaller}
+
+```{r echo=FALSE, message=FALSE, results='asis'}
+m1 <- lm(happi ~ income, data=wvs)
+m2 <- lm(happi ~ income + sex + education + age, data=wvs)
+m3 <- lm(happi ~ income + sex + education + age + religion, data=wvs)
+
+#stargazer(m1, m2, m3, type="text",  title = "Regression Models", covariate.labels=c("Income", "Sex(female)", "Education", "age"), dep.var.labels=c("Happiness"))
+#table(wvs$religion)
+
+stargazer(m1, m2, m3, type="html", title = "Regression Models", covariate.labels=c("Income", "Sex(female)", "Education", "Age"), dep.var.labels=c("Happiness"), column.sep.width = "-10pt", font.size="tiny")
+```
+
+```{r,  include=FALSE}
+#Country's as control variables
+summary(lm(happi ~ as.factor(cow), data=wvs)) #Comprehension check: How does this tell us the average for each country?
+#table(wvs$cow)
+wvs$cow2 <- relevel(as.factor(wvs$cow), ref = "USA")#Set different reference for categorical variable
+
+
+summary(lm(happi ~ income + sex + education + religion+as.factor(cow2), data=wvs)) 
+```
+
+## Look at DV
+```{r echo=FALSE}
+hist(wvs$happi)
+```
+
+
+
+## Standardize Variables
+
+```{r}
+#install.packages("coefplot")
+library(coefplot)
+
+wvs$happiz <- scale(wvs$happi, center=TRUE, scale=TRUE) #Convert score to z score
+plot(wvs$happi, wvs$happiz) #Notice changed scale(more noticable when a truly continuous variable)
+
+wvs$incomez <- scale(wvs$income, center=TRUE, scale=TRUE)
+wvs$educationz <- scale(wvs$education, center=TRUE, scale=TRUE)
+wvs$agez <- scale(wvs$age, center=TRUE, scale=TRUE)
+```
+
+##  {.smaller}
+
+```{r, echo=FALSE, message=FALSE, results='asis'}
+m1z <- lm(happi ~ incomez, data=wvs)
+m2z <- lm(happi ~ incomez  + educationz + agez, data=wvs)
+m3z <- lm(happi ~ incomez + educationz + agez + religion, data=wvs)
+
+stargazer(m1z, m2z, m3z, type="text", title = "Regression Models", covariate.labels=c("Income", "Education", "age"), dep.var.labels=c("Happiness"), column.sep.width = "-10pt", font.size="tiny")
+```
+
+```{r}
+coefplot(m2z, intercept=FALSE) #visualizes coefficient and its distribution. If overlaps 0 then coefficient is not statistically significant. 
+# coefplot(m2) #doesn't make sense because on different scales
+```
+
+
+## Show Multiple Models
+
+```{r}
+multiplot(m1z, m2z, m3z, single=FALSE, intercept=FALSE)
+```
+
+## Using Mixed Methods
+
+Questions So Far?
+
+## Look at Country Averages - What country might we want to study the relationship between income and happiness?
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE}
+cntrys <- wvs %>% group_by(cow) %>% summarise_all(mean, na.rm=T)
+
+
+cntrys %>% kbl(longtable = TRUE)%>%kable_styling()
+```
+
+## Bivariate
+
+```{r, message=FALSE, warning=FALSE}
+ggplot(cntrys, aes(x = income, y = happi, label=cow))+   #using ggplot and dataset
+  geom_text()+
+  geom_smooth(method = "lm")+
+  labs(title="Income and Happiness")+ xlab("Average Income")+ ylab("Average Happiness")
+```
+
+## Lieberman
+
+Lieberman suggests picking based predicted value vs actual value
+
+```{r, message=FALSE, warning=FALSE}
+Ma <- lm(happi ~ income , data=cntrys)
+summary(Ma)
+cntrys$maexpected <-2.569+.12*cntrys$income
+
+ggplot(cntrys, aes(x = maexpected, y = happi, label=cow))+   #using ggplot and dataset
+  geom_text()+
+  geom_smooth(method = "lm")+
+  labs(title="Income and Happiness")+ xlab("Regression Predicted Value")+ ylab("Average Happiness - Actual Value")
+```
+
+## Finding Pathways
+
+Pathway analysis suggests you select cases based on primary IV and the expected relationship
+
+```{r, message=FALSE, warning=FALSE}
+M2 <- lm(happi ~ income + sex + education + age, data=cntrys)
+summary(M2)
+cntrys$m2expected <-.607+1.56*cntrys$sex-.011*cntrys$education-.0077*cntrys$age #creates expected value for all control variables
+
+ggplot(cntrys, aes(x = income, y = m2expected, label=cow))+geom_text()+
+  labs(title="Pathway Analysis Plot")+ xlab("Income")+ ylab("Expected Relationship")
+```
+
+## Example
+
+```{r, message=FALSE, warning=FALSE}
+cntrys$bihap<- ifelse(cntrys$happi >= (mean(cntrys$happi)), 1, 0) #create binary outcome variable to distinguish differences 
+
+ggplot(cntrys, aes(x = income, y = m2expected, label=cow, color=as.factor(bihap)))+geom_text()+
+  labs(title="Pathway Analysis Plot")+ xlab("Income")+ ylab("Expected Relationship")
+```
+
+## Weller & Barnes pg 42 suggests ways to pick pairs of cases
+
+```{r, message=FALSE, warning=FALSE}
+plot(cntrys$income, cntrys$m2expected, pch=ifelse(cntrys$bihap==1, 2, 13))
+legend("topright", legend=c("Above", "Below"), pch=c(2,13))
+abline(v=5, col="red", lty=3)#add lines to aid comparison
+abline(h=2.64, col="blue", lty=3)#add lines to aid comparison
+```
+
+## Factor Analysis
+
+You can add a figure to your slides
+
+![Ethical Questions from World Values Survey](wvsethics.png)
+
+We will perform an exploratory factor analysis in an attempt to find "latent" ethics around the world
+
+## Create Correlation Matrix
+
+```{r}
+Ethics <- select(wvs, govben:deathpen) #Look at ethical questions
+
+ethics <- Ethics[complete.cases(Ethics),] #Take only complete cases
+
+coreth <- cor(ethics) #create correlation matrix.
+head(coreth)
+
+alpha(ethics)
+```
+
+Depending on your data structure, mainly if you have missing data or measurement, there are different types of correlation matrices you should use. *Since we're not publishing this and have complete cases of continuous we'll just go with the standard*
+
+## Scree Plot
+
+```{r}
+ev <- eigen(cor(coreth)) # get eigenvalues
+ap <- parallel(subject=nrow(coreth),var=ncol(coreth), rep=100, cent=.05)
+nS <- nScree(x=ev$values, aparallel=ap$eigen$qevpea)
+plotnScree(nS)
+```
+
+Tells us how many factors we have
+
+## FA Printout
+
+```{r}
+#This runs the factor analysis
+fa3 <- fa(coreth, nfactors=2)
+print(fa3)
+```
+
+## FA Diagram
+
+```{r}
+fa.diagram(fa3)
+```
+
+## Oblimin Rotation
+
+```{r}
+fa3o <- fa(coreth, nfactors=3,rotate="oblimin" ) #Again rotation decision is dependent on your data structure
+fa3o
+```
+
+## Practice?
+
+Do the factor structures hold up when just looking at a single country?
+
+We can justify combining questions into an index variable when they load on the same factor. Empirically have shown that components of the same underlying measure.
+
+## Additional Resources
+
+refs:
+
+-   [statmethods](http://www.statmethods.net/advstats/factor.html)\
+-   [r-bloggers](http://www.r-bloggers.com/r-tutorial-series-exploratory-factor-analysis/)\
+-   [yorku](http://www.yorku.ca/ptryfos/f1400.pdf)
+-   and many many more
+
+## Questions?
